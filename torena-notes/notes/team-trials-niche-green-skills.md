@@ -1,7 +1,9 @@
 # Team Trials Scoring: Competitive Spirit, Lone Wolf, Sympathy and Maverick
  
 **Author:** Da_W1nn3r
+
 **Published:** 11/26/2026
+
 **Updated:** 11/28/2026
  
 **Sources:** the game's `master.mdb` (`skill_data`, `skill_set` 200001–200032); NPC pool structure verified in-game.
