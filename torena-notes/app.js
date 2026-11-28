@@ -6,14 +6,15 @@
 
 const NOTES = [
   {
-    id: "team-trials-spirit-skills",
-    file: "notes/team-trials-spirit-skills.md",
-    title: "Competitive Spirit, Lone Wolf & Sympathy: what actually activates in Team Trials",
-    tags: ["Team Trials", "Competitive Spirit", "Lone Wolf", "Sympathy"],
-    date: "2026-11-26",
-    summary: "A data-driven look at three green skills in the 12-runner Team Trials field: " +
+    id: "team-trials-niche-green-skills",
+    file: "notes/team-trials-niche-green-skills.md",
+    title: "Team Trials Scoring: Competitive Spirit, Lone Wolf, Sympathy and Maverick",
+    tags: ["Team Trials", "Competitive Spirit", "Lone Wolf", "Sympathy", "Maverick"],
+    date: "2026-11-28",
+    summary: "A data-driven look at the niche green skills in the 12-runner Team Trials field: " +
       "Lone Wolf is near-free points in Sprint/Mile/Dirt, Sympathy only works as a full-team " +
-      "commit, and Competitive Spirit is structurally dead under the style-diversity meta.",
+      "commit, Competitive Spirit is structurally dead under the style-diversity meta, and " +
+      "Maverick is its mirror image. Includes activation probabilities and per-config EV tables.",
   },
 ];
 
