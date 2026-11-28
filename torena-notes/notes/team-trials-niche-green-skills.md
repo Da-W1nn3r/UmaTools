@@ -177,7 +177,7 @@ Maverick is an exception to the opponent skill-adoption assumption: its activati
 | Sympathy ×3 | **1339.3** | **1339.3** | **1339.3** |
 | Competitive Spirit ×1 (diverse team) | 0.0 | 0.0 | 0.0 |
 | Competitive Spirit ×3, diverse styles | 0.0 | 0.0 | 0.0 |
-| Competitive Spirit ×3, stacked style | 803.6 (1285.7 with opponent style match) | Same | Same |
+| Competitive Spirit ×3, stacked style | 803.6 (1285.7 with opponent style match) | 803.6 (1285.7) | 803.6 (1285.7) |
 | Maverick ×1 (diverse team) | 4.5 | 4.5 | 4.5 |
 | Maverick ×2 (diverse team) | 8.9 | 8.9 | 8.9 |
 | Maverick ×3 (diverse team) | 13.4 | 13.4 | 13.4 |
