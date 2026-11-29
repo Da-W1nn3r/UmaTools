@@ -22,8 +22,8 @@ const NOTES = [
  * Supports the constructs used by the notes: ATX headings, pipe
  * tables with alignment, ordered/unordered lists (with nesting
  * and continuation lines), horizontal rules, paragraphs, and
- * inline `code`, **bold**, *italic*. Everything is HTML-escaped
- * before inline markup is applied.
+ * inline `code`, **bold**, *italic*, [text](url) links. Everything
+ * is HTML-escaped before inline markup is applied.
  */
 
 function escapeHtml(s) {
@@ -32,6 +32,39 @@ function escapeHtml(s) {
 
 function inlineMd(s) {
   let out = escapeHtml(s);
+  const codes = [];
+  const links = [];
+  // Links first (their URL may contain "_", "*" or "`", which must not be
+  // seen by the other inline rules). URLs may contain unescaped "#" (hash
+  // fragments like …index.html#/tt-builds) but not ")" or whitespace.
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, text, url) => {
+    // escapeHtml turned quotes into entities; decode them so the href works.
+    const href = url.replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    const ext = /^https?:/i.test(href);
+    const attrs = ext ? ' target="_blank" rel="noopener noreferrer"' : "";
+    links.push(`<a href="${href}"${attrs}>${text}</a>`);
+    return "\u0001" + (links.length - 1) + "\u0001";
+  });
+  out = out.replace(/`([^`]+)`/g, (_, c) => {
+    codes.push("<code>" + c + "</code>");
+    return "\u0000" + (codes.length - 1) + "\u0000";
+  });
+  out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[+i]);
+  // Restore link text through the inline pipeline (code/bold/italic inside
+  // link labels), but never nest links.
+  out = out.replace(/\u0001(\d+)\u0001/g, (_, i) => {
+    const m = links[+i].match(/^<a ([^>]*)>([\s\S]*)<\/a>$/);
+    const inner = m[2].replace(/\u0001\d+\u0001/g, ""); // drop nested links
+    return `<a ${m[1]}>${inlineMdInner(inner)}</a>`;
+  });
+  return out;
+}
+
+// Second-pass renderer for link labels: inline markup only, no link parsing.
+function inlineMdInner(s) {
+  let out = s; // already HTML-escaped
   const codes = [];
   out = out.replace(/`([^`]+)`/g, (_, c) => {
     codes.push("<code>" + c + "</code>");
