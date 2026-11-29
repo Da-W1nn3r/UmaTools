@@ -12,9 +12,13 @@
 - We use base values with no scaling to the points, such as wins or support card bonuses.
 - We do not factor in the skills' effectiveness at winning Team Trials races.
 - We assume the 8 NPC Umamusume templates are drawn from the pool without replacement and with an equal chance of any template being picked. This matches the observed behaviour of the game as of the time of update.
+
+## TLDR
+Sympathy is only good with 3 copies. This is the same regardless of distance. The EV is 0 pts for 1 copy, increases to 357 pts for 2 and 1339 pts for 3 copies assuming opponents are not bringing Sympathy. If opponents bring Sympathy your EV can increase up to 1500 pts. Lone Wolf works only on Sprint, Mile and Dirt races due to them not having NPCs to disrupt triggering the skill, also assuming opponent doesn't bring Lone Wolf. Both Competitive Spirit ○ and Maverick ○ require heavy setup to proc and forgo either better skills or sources of Team Trial pts to take and get working. 
+
 ## Skill Mechanics
  
-| Skill | ID | Condition (verbatim) | Base SP Cost |
+| Skill | ID | Condition | Base SP Cost |
 | :--- | :--- | :--- | :--- |
 | Competitive Spirit ○ | 200282 | `running_style_count_same_rate>=40` | 90 |
 | Competitive Spirit ◎ | 200281 | `running_style_count_same_rate>=40` | 110 (200 total) |
