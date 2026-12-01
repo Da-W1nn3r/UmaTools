@@ -872,7 +872,7 @@ ROUTES.simulator = function () {
         <div><label>Parent B</label><div id="pickB"></div></div>
         <div><label>Objective</label>${objectiveSelect("sobj")}
           <label style="margin-top:6px">Intended trainee (optional, adds base(T,P) terms)</label>
-          <select id="strainee" style="width:100%"><option value="">unknown</option></select>
+          <div id="straineec"></div>
           <button class="primary" id="sgo" style="margin-top:6px;width:100%">⚗ Plan this run</button></div>
       </div>
     </div>
@@ -881,14 +881,18 @@ ROUTES.simulator = function () {
   mountPicker($("#pickB"), "simB", null, S.simPreselectB);
   S.simPreselect = null; S.simPreselectB = null;
   $("#sobj").value = S.objectiveId;
-  $("#strainee").innerHTML = `<option value="">unknown</option>` +
-    Object.entries(S.cat.chara_names).sort((a, b) => a[1].localeCompare(b[1]))
-      .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join("");
+  let strainee = S.simTrainee || null;   /* persists across route re-renders (session-scoped) */
+  mountCombo($("#straineec"), {
+    placeholder: "Intended trainee…", clearLabel: "unknown (no trainee)", value: strainee,
+    items: Object.entries(S.cat.chara_names).sort((a, b) => a[1].localeCompare(b[1]))
+      .map(([id, name]) => ({ value: +id, label: name })),
+    onPick: v => { strainee = +v || null; S.simTrainee = strainee; },
+  });
   $("#sgo").onclick = () => {
     if (!PICKS.simA || !PICKS.simB) { toast("Pick two parents first"); return; }
     const a = DB.veterans[PICKS.simA], b = DB.veterans[PICKS.simB];
     if (!a || !b) { toast("Veteran missing from store"); return; }
-    renderSimResult(Engine.simulate(a, b, Store.objective(+$("#sobj").value), +$("#strainee").value || null));
+    renderSimResult(Engine.simulate(a, b, Store.objective(+$("#sobj").value), strainee || null));
   };
 };
 

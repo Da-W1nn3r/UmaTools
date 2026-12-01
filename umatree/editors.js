@@ -337,7 +337,7 @@ function drawOE() {
         <div>${c.green_targets.map((t, i) => `<span class="sparkchip green">${esc(charaName[t.card_id] || t.card_id)}
           <input type="number" step="0.5" min="0.5" max="5" value="${t.weight}" style="width:48px" data-gw="${i}">
           <a tabindex="0" data-rmg="${i}" style="cursor:pointer">✕</a></span>`).join("") || `<span class="muted small">none</span>`}</div>
-        <div class="row" style="margin-top:8px"><select id="oegsel"></select>
+        <div class="row" style="margin-top:8px"><span id="oegselc" style="flex:1"></span>
           <button class="small" id="oegadd">＋ Add</button></div>
       </div>
     </div>`;
@@ -396,12 +396,17 @@ function drawOE() {
       c.white_targets.push({ factor_id: +b.dataset.addw, weight: 1 }); drawOE();
     });
   };
-  const gsel = $("#oegsel");
+  let gselVal = null;
   const greenGroups = [...new Set(Object.values(S.cat.factors).filter(f => f.type === 3).map(f => f.group))];
-  gsel.innerHTML = greenGroups.map(cardId =>
-    `<option value="${cardId}">${esc(charaName[cardId] || cardId)}</option>`).join("");
+  mountCombo($("#oegselc"), {
+    placeholder: "Search green card…",
+    items: greenGroups.map(cardId => ({ value: cardId, label: String(charaName[cardId] || cardId) }))
+      .sort((a, b) => a.label.localeCompare(b.label)),
+    onPick: v => { gselVal = v; },
+  });
   $("#oegadd").onclick = () => {
-    const cardId = +gsel.value;
+    if (gselVal == null) { toast("Pick a green card first"); return; }
+    const cardId = +gselVal;
     if (!c.green_targets.some(t => t.card_id === cardId)) c.green_targets.push({ card_id: cardId, weight: 1 });
     drawOE();
   };

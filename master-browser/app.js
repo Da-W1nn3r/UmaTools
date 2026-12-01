@@ -3,6 +3,9 @@
  * user's own master.mdb via sql.js. No server, no uploads. */
 "use strict";
 
+/* Helpers shared with wiki.js (which is an IIFE; these are re-exported on MasterWiki._internal). */
+const { isUniqueSkill, skillKindLabel, dictGet } = MasterWiki._internal;
+
 const content = document.getElementById("content");
 
 /* ---------------- utilities ---------------- */
@@ -37,7 +40,7 @@ const APT_ORDER = [["turf", "Turf"], ["dirt", "Dirt"], ["sprint", "Sprint"], ["m
 const APT_RANK = { G: 1, F: 2, E: 3, D: 4, C: 5, B: 6, A: 7, S: 8 };
 const aptAtLeast = (r, key, letter) => r.aptitudes && (APT_RANK[r.aptitudes[key]] || 0) >= APT_RANK[letter];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const skillType = (r) => r.id >= 900000 ? "Evolution" : r.skill_category === 5 ? "Unique" : r.rarity >= 2 ? "Rare" : "Normal";
+const skillType = (r) => r.id >= 900000 ? "Evolution" : isUniqueSkill(r) ? "Unique" : r.rarity >= 2 ? "Rare" : "Normal";
 const distCategory = (d) => d == null ? null : d <= 1400 ? "Sprint" : d <= 1800 ? "Mile" : d <= 2400 ? "Medium" : "Long";
 // chara_data.height / bust are 3D-model size class IDs, NOT cm measurements.
 const HEIGHT_CLASS = { 0: "Petite", 1: "Standard", 2: "Tall" };
@@ -63,8 +66,8 @@ function statBars(stats) {
   }).join("");
 }
 function skillChip(s, suffix = "") {
-  const cls = s.is_unique || s.skill_category === 5 ? "unique" : (s.is_evolution || s.id >= 900000 ? "evo" : "");
-  return `<a class="chip ${cls}" href="#/skill/${s.id}" title="${esc(s.description || "")}">${esc(s.name || "Skill " + s.id)}${suffix}</a>`;
+  const cls = s.is_unique || isUniqueSkill(s) ? "unique" : (s.is_evolution || s.id >= 900000 ? "evo" : "");
+  return `<a class="chip ${cls}" href="#/skill/${s.id}" title="${esc(s.description || "")}${s.category_label ? ` [${esc(s.category_label)}]` : ""}">${esc(s.name || "Skill " + s.id)}${suffix}</a>`;
 }
 function cardChip(c) {
   return `<a class="chip" href="#/trainee/${c.id}">${esc(c.title || "Card " + c.id)}</a>`;
@@ -397,17 +400,17 @@ async function supportCardPage(id) {
 
 async function skillsPage() {
   const rows = await cached("/wiki/skills");
-  const cats = [...new Set(rows.map((r) => r.category_label))];
+  const cats = [...new Set(rows.map((r) => r.category_label))].sort();
   listPage({
-    title: "Skills", crumb: "Skills", sub: `${rows.length} skills. Click a name for full mechanics and sources.`,
+    title: "Skills", crumb: "Skills", sub: `${rows.length} skills. Skill type is derived from each skill's ability effects (skill_category is only an internal grouping column). Click a name for full mechanics and sources.`,
     rows, searchKeys: ["name", "description"],
     filters: [
-      { label: "Category", options: cats, match: (r, v) => r.category_label === v },
+      { label: "Skill type", options: cats, match: (r, v) => r.category_label === v },
       { label: "Type", options: ["Normal", "Rare", "Unique", "Evolution"], match: (r, v) => skillType(r) === v },
     ],
     columns: [
       { key: "name", label: "Skill", render: (r) => `<a href="#/skill/${r.id}">${esc(r.name || r.id)}</a>` },
-      { key: "category_label", label: "Category", render: (r) => `<span class="pill">${esc(r.category_label)}</span>` },
+      { key: "category_label", label: "Skill type", render: (r) => `<span class="pill">${esc(r.category_label)}</span>` },
       { key: "grade_value", label: "Skill Pts", num: true, render: (r) => r.grade_value },
       { key: "description", label: "Description", render: (r) => `<span class="small">${esc(r.description || "")}</span>` },
     ],
@@ -419,7 +422,7 @@ async function skillPage(id) {
   const rarityName = { 1: "Normal", 2: "Rare (◎)", 3: "Unique", 4: "Unique", 5: "Unique" }[s.rarity] || s.rarity;
   content.innerHTML = `
     ${breadcrumb([["Skills", "#/skills"], [s.name || s.id, null]])}
-    <h1 class="page-title">${esc(s.name || "Skill " + s.id)} ${s.is_unique ? '<span class="pill grade-EX">Unique</span>' : ""} ${s.is_evolution ? '<span class="pill">Evolution</span>' : ""}</h1>
+    <h1 class="page-title">${esc(s.name || "Skill " + s.id)} ${s.is_unique ? '<span class="pill grade-EX">Unique</span>' : ""} ${s.is_evolution ? '<span class="pill">Evolution</span>' : ""} <span class="pill">${esc(s.category_label)}</span></h1>
     <p class="page-sub">${esc(s.category_label)}</p>
     <div class="detail-grid"><div class="detail-main">
       ${s.description ? `<div class="skill-desc">${esc(s.description)}</div>` : ""}
@@ -438,10 +441,11 @@ async function skillPage(id) {
       ${s.family.length ? section("Related Skills (same family)", `<div class="chip-row">${s.family.map((f) => skillChip(f)).join("")}</div>`) : ""}
     </div>
     ${infobox(esc(s.name || s.id), esc(s.category_label), [
-      ["Category", esc(s.category_label)],
+      ["Skill type", esc(s.category_label)],
       ["Rarity", esc(rarityName)],
       ["Skill point cost", s.grade_value],
-      s.activate_lot ? ["Activation", "Chance-based"] : ["Activation", "Guaranteed (if conditions met)"],
+      ["Activation", s.activate_lot ? "Chance-based" : "Guaranteed (if conditions met)"],
+      ["Internal group", `${s.skill_category} <span class="muted small">(${esc(dictGet(SKILL_GROUPS, s.skill_category, "—"))})</span>`],
       ["Skill ID", `<code>${s.id}</code>`],
       ["Icon ID", `<code>${s.icon_id}</code>`],
     ])}</div>`;

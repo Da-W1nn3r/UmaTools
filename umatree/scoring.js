@@ -108,6 +108,7 @@ const Engine = {
 
   setRoster(vets) {
     this.roster = vets;
+    this._rosterSeq = (this._rosterSeq || 0) + 1;   // roster.js caches unit totals keyed on this
     this.chars = {};
     vets.forEach(v => this.chars[v.uid] = v);
     this._affCache = null;

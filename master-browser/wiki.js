@@ -88,16 +88,19 @@ function describeAbilities(row) {
       const atype = row[`ability_type_${block}_${n}`] || 0;
       if (!atype) continue;
       const raw = row[`float_ability_value_${block}_${n}`] || 0;
+      const target = row[`target_type_${block}_${n}`] || 1;
       const label = dictGet(ABILITY_LABELS, atype, `Effect type ${atype}`);
+      const signed = (div) => `${raw < 0 ? "−" : "+"}${g6(Math.abs(raw) / div)}`;
       let value;
-      if ([1, 2, 3, 4, 5].includes(atype)) value = `+${g6(raw / 10000)} ${label}`;
-      else if (atype === 9) value = `Recover ${g6(raw / 100)}% HP`;
-      else if (atype === 10) value = `Drain ${g6(raw / 10000)}% HP`;
-      else if (atype === 22 || atype === 27) value = `Velocity +${g6(raw / 10000)} m/s`;
-      else if (atype === 31) value = `Acceleration +${g6(raw / 10000)} m/s²`;
-      else if (atype === 28) value = `Lane movement +${g6(raw / 10000)}`;
-      else if (atype === 21) value = `Field of view +${g6(raw / 10000)}`;
+      if ([1, 2, 3, 4, 5].includes(atype)) value = `${signed(10000)} ${label}`;
+      else if (atype === 9) value = raw >= 0 ? `Recover ${g6(raw / 100)}% HP` : `Lose ${g6(-raw / 100)}% HP`;
+      else if (atype === 22 || atype === 27 || atype === 21) value = `Velocity ${signed(10000)} m/s`;
+      else if (atype === 31) value = `Acceleration ${signed(10000)} m/s²`;
+      else if (atype === 28) value = `Navigation ${signed(10000)}`;
+      else if (atype === 8) value = `Field of view ${signed(10000)}`;
+      else if (atype === 10 || atype === 14) value = `Slow-start time ${signed(10000)}s`;
       else value = `${label}: ${raw}`;
+      if (target !== 1) value += ` (affects other runners)`;
       const duration = row[`float_ability_time_${block}`];
       let dur = "";
       if (duration == null) dur = "";
@@ -174,20 +177,65 @@ function aptitudes(row) {
   };
 }
 
+/* ---------------- skill type (derived from effects) ----------------
+   skill_data.skill_category is an internal grouping bucket, NOT the skill's
+   effect type. The real skill type (Speed / Acceleration / Recovery / Debuff …)
+   must be derived from the ability_type_* columns, e.g. Burning Spirit PWR
+   (id 210031, skill_category 3) grants ability type 31 (acceleration), so it is
+   an acceleration skill. */
+const SKILL_SELF_TARGET = 1;
+const SKILL_OTHER_TARGETS = new Set([4, 9, 10, 18, 19, 20, 21, 22, 23]); // anything that is not "self"
+function skillEffectEntries(row) {
+  const out = [];
+  for (const b of [1, 2]) for (const n of [1, 2, 3]) {
+    const t = row[`ability_type_${b}_${n}`] | 0;
+    if (t) out.push({ type: t, value: row[`float_ability_value_${b}_${n}`] || 0, target: row[`target_type_${b}_${n}`] || SKILL_SELF_TARGET });
+  }
+  return out;
+}
+// Support-card unique skills live in id range 210000–219999 and do NOT use
+// skill_category 5 (trainee/character uniques do).
+const isUniqueSkill = (r) => r.skill_category === 5 || (r.id >= 210000 && r.id < 220000);
+function skillKindLabel(row) {
+  if (row.skill_category === 101) return "Event Bonus";
+  if (row.skill_category === 0) {
+    const effs = skillEffectEntries(row);
+    const neg = effs.some((e) => e.value < 0) && !effs.some((e) => e.value > 0);
+    return neg ? "Green Passive (Negative)" : "Green Passive";
+  }
+  const effs = skillEffectEntries(row);
+  if (!effs.length) return isUniqueSkill(row) ? "Unique" : "Other";
+  if (effs.some((e) => SKILL_OTHER_TARGETS.has(e.target))) {
+    return effs.every((e) => e.type >= 1 && e.type <= 5) ? "Ally Stat Boost" : "Debuff (Others)";
+  }
+  if (effs.every((e) => e.value <= 0) && effs.some((e) => e.value < 0)) return "Negative (Self)";
+  const T = new Set(effs.map((e) => e.type));
+  const parts = [];
+  if (T.has(9)) parts.push("Recovery");
+  if (T.has(22) || T.has(27)) parts.push("Speed");
+  if (T.has(31)) parts.push("Acceleration");
+  if (parts.length) return parts.join(" + ");
+  const rest = [];
+  if ([28, 35, 37].some((t) => T.has(t))) rest.push("Positioning");
+  if (T.has(8)) rest.push("Field of View");
+  if ([1, 2, 3, 4, 5].some((t) => T.has(t))) rest.push("Stat Boost");
+  if (T.has(10) || T.has(14)) rest.push("Starting Gate");
+  return rest.length ? rest.join(" + ") : "Other";
+}
+
 /* ---------------- shared briefs ---------------- */
 function skillBriefs(ids) {
   ids = idList(ids);
   if (!ids.length) return [];
   const rows = q(`
-    SELECT s.id, s.rarity, s.skill_category, s.grade_value, s.group_id,
-           n.text AS name, d.text AS description
+    SELECT s.*, n.text AS name, d.text AS description
     FROM skill_data s
     LEFT JOIN text_data n ON n.category = ${CATS.CAT_SKILL_NAME} AND n."index" = s.id
     LEFT JOIN text_data d ON d.category = ${CATS.CAT_SKILL_DESC} AND d."index" = s.id
     WHERE s.id IN (${ids.join(",")}) ORDER BY s.id`);
   for (const r of rows) {
-    r.category_label = dictGet(SKILL_CATEGORIES, r.skill_category, String(r.skill_category));
-    r.is_unique = r.skill_category === 5;
+    r.category_label = skillKindLabel(r);
+    r.is_unique = isUniqueSkill(r);
     r.is_evolution = r.id >= 900000;
   }
   return rows;
@@ -617,13 +665,16 @@ function getSupportCard(supportId) {
 /* ---------------- skills ---------------- */
 function listSkills() {
   const rows = q(`
-    SELECT s.id, s.rarity, s.skill_category, s.grade_value, s.group_id,
-           n.text AS name, d.text AS description
+    SELECT s.*, n.text AS name, d.text AS description
     FROM skill_data s
     LEFT JOIN text_data n ON n.category = ${CATS.CAT_SKILL_NAME} AND n."index" = s.id
     LEFT JOIN text_data d ON d.category = ${CATS.CAT_SKILL_DESC} AND d."index" = s.id
     ORDER BY s.id`);
-  for (const r of rows) r.category_label = dictGet(SKILL_CATEGORIES, r.skill_category, String(r.skill_category));
+  for (const r of rows) {
+    r.category_label = skillKindLabel(r);
+    r.is_unique = isUniqueSkill(r);
+    r.is_evolution = r.id >= 900000;
+  }
   return rows;
 }
 
@@ -666,8 +717,8 @@ function getSkill(skillId) {
   return {
     id: s.id, name: s.name, description: s.description,
     rarity: s.rarity, skill_category: s.skill_category,
-    category_label: dictGet(SKILL_CATEGORIES, s.skill_category, String(s.skill_category)),
-    is_unique: s.skill_category === 5,
+    category_label: skillKindLabel(s),
+    is_unique: isUniqueSkill(s),
     is_evolution: s.id >= 900000,
     grade_value: s.grade_value,
     icon_id: s.icon_id,
@@ -1155,5 +1206,5 @@ async function api(path) {
   throw new Error(`Unknown API path: ${path}`);
 }
 
-root.MasterWiki = { init, load, loaded, unload, api, _internal: { q, humanizeCondition, describeAbilities } };
+root.MasterWiki = { init, load, loaded, unload, api, _internal: { q, humanizeCondition, describeAbilities, skillKindLabel, isUniqueSkill, skillEffectEntries, dictGet } };
 })(typeof window !== "undefined" ? window : globalThis);

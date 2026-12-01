@@ -1,0 +1,7 @@
+{
+  "name": "umatree-tests",
+  "private": true,
+  "description": "Headless tests for the UmaTree roster (app itself has zero dependencies; jsdom is test-only)",
+  "scripts": { "test": "node roster_logic.test.js && node roster_render.test.js" },
+  "devDependencies": { "jsdom": "^26.0.0" }
+}

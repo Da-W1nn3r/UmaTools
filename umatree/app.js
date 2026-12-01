@@ -1,7 +1,7 @@
 /* Core: state, router, helpers, Today (action queue), Roster (preset table), character detail.
    Fully static: catalog.json + browser-imported veterans (IndexedDB).
    Flow: Today → Roster → Loops → Plan a run → Borrows → Data (see views.js). */
-const S = { cat: null, objectiveId: null, simPreselect: null };
+const S = { cat: null, objectiveId: null, simPreselect: null, simTrainee: null };
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
@@ -72,7 +72,7 @@ function formModal(title, bodyHtml, okLabel, onOk) {
 
 async function boot() {
   try {
-    const r = await fetch("data/catalog.json?v=11");   // cache-bust: stale catalogs break race schedules
+    const r = await fetch("data/catalog.json?v=12");   // cache-bust: stale catalogs break race schedules
     if (!r.ok) throw new Error("catalog.json missing — run: python etl/build_catalog.py");
     S.cat = await r.json();
     await DB.load();
@@ -130,6 +130,8 @@ function route() {
   }
   try { (ROUTES[path] || ROUTES.dashboard)(arg); $("#main").dataset.loaded = "1"; }
   catch (e) { $("#main").innerHTML = `<div class="panel">Error: ${esc(e.message)}</div>`; console.error(e); }
+  // persistent Next-run tray (roster.js) — redrawn after every route change
+  try { renderRunTray(); } catch (e) { console.error(e); }
 }
 
 /* Where the source files live — shown on first run and in the Data tab. */
@@ -180,13 +182,14 @@ function borrowWishlist({ blueMissing = {}, pinkMissing = {}, whiteMissing = [],
 }
 
 function sparkChips(s, max = 99) {
+  const byId = a => [...(a || [])].sort((x, y) => (x.id || 0) - (y.id || 0));   // sparks display in id order
   const out = [];
-  for (const b of s.blue || []) out.push(`<span class="sparkchip blue">${esc(b.name)} ${stars(b.stars)}</span>`);
-  for (const p of s.pink || []) out.push(`<span class="sparkchip pink">${esc(p.name)} ${stars(p.stars)}</span>`);
-  for (const g of s.green || []) out.push(`<span class="sparkchip green">${esc(g.name)} ${stars(g.stars)}</span>`);
-  for (const w of (s.white || []).slice(0, max)) out.push(`<span class="sparkchip white">${esc(w.name)} ${stars(w.stars)}</span>`);
+  for (const b of byId(s.blue)) out.push(`<span class="sparkchip blue">${esc(b.name)} ${stars(b.stars)}</span>`);
+  for (const p of byId(s.pink)) out.push(`<span class="sparkchip pink">${esc(p.name)} ${stars(p.stars)}</span>`);
+  for (const g of byId(s.green)) out.push(`<span class="sparkchip green">${esc(g.name)} ${stars(g.stars)}</span>`);
+  for (const w of byId(s.white).slice(0, max)) out.push(`<span class="sparkchip white">${esc(w.name)} ${stars(w.stars)}</span>`);
   if ((s.white || []).length > max) out.push(`<span class="sparkchip">+${s.white.length - max} white</span>`);
-  for (const sc of s.scenario || []) out.push(`<span class="sparkchip scenario">${esc(sc.name)} ${stars(sc.stars)}</span>`);
+  for (const sc of byId(s.scenario)) out.push(`<span class="sparkchip scenario">${esc(sc.name)} ${stars(sc.stars)}</span>`);
   return out.join("");
 }
 
@@ -194,7 +197,7 @@ function sparkChips(s, max = 99) {
    long tails collapsed (the old flat chip wall was unreadable at 16+ whites). */
 function groupedWhites(sparks, targetIds = new Set()) {
   const isT = w => targetIds.has(w.id);
-  const byTarget = arr => [...arr].sort((a, b) => (isT(b) ? 1 : 0) - (isT(a) ? 1 : 0) || b.stars - a.stars);
+  const byTarget = arr => [...arr].sort((a, b) => (isT(b) ? 1 : 0) - (isT(a) ? 1 : 0) || (a.id || 0) - (b.id || 0));
   const chip = w => `<span class="sparkchip white${isT(w) ? " target" : ""}">${esc(w.name)} ${stars(w.stars)}${isT(w) ? " 🎯" : ""}</span>`;
   const block = (label, arr, show) => {
     if (!arr.length) return "";
@@ -303,6 +306,56 @@ function mountPicker(el, key, onPick, preselect) {
     else if (e.key === "Escape" && list.style.display !== "none") { e.stopPropagation(); hide(); }
   });
   inp.addEventListener("blur", () => setTimeout(hide, 200));
+}
+
+/* generic combobox — searchable dropdown for long option lists where a <select>
+   is unusable (sparks, trainees, green cards…). Same keyboard model as mountPicker. */
+function mountCombo(el, { items, placeholder = "Search…", value = null, clearLabel, onPick }) {
+  if (!el) return null;
+  el.classList.add("picker");
+  el.innerHTML = `<input type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off"
+      placeholder="${esc(placeholder)}" style="width:100%">
+    <div class="picker-list" role="listbox" style="display:none"></div>`;
+  const inp = $("input", el), list = $(".picker-list", el);
+  const all = (clearLabel ? [{ value: null, label: clearLabel }] : []).concat(items);
+  let active = -1, matches = [];
+  const setVal = v => { const it = all.find(i => String(i.value) === String(v)); if (it) inp.value = it.label; };
+  if (value !== null && value !== undefined && value !== "") setVal(value);
+  const optEls = () => $$(".opt[data-idx]", list);
+  const hide = () => { list.style.display = "none"; inp.setAttribute("aria-expanded", "false"); };
+  const setActive = i => {
+    const os = optEls();
+    active = Math.max(-1, Math.min(i, os.length - 1));
+    os.forEach((o, j) => o.classList.toggle("active", j === active));
+    if (active >= 0) os[active].scrollIntoView?.({ block: "nearest" });
+  };
+  const update = q => {
+    matches = all.filter(it => !q || (`${it.label} ${it.sub || ""}`).toLowerCase().includes(q)).slice(0, 30);
+    list.innerHTML = matches.map((it, i) =>
+      `<div class="opt" role="option" data-idx="${i}">${it.portrait ? portrait(it.portrait, "sm") : ""}
+        <span>${esc(it.label)}</span>${it.sub ? `<span class="small muted">${esc(it.sub)}</span>` : ""}</div>`).join("")
+      || `<div class="opt muted">no match</div>`;
+    list.style.display = "block";
+    inp.setAttribute("aria-expanded", "true");
+    active = -1;
+    optEls().forEach(o => o.onclick = () => {
+      const v = matches[+o.dataset.idx].value;
+      setVal(v); hide(); if (onPick) onPick(v);
+    });
+  };
+  inp.addEventListener("input", () => update(inp.value.toLowerCase().trim()));
+  inp.addEventListener("focus", () => update(""));
+  inp.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); if (list.style.display === "none") update(inp.value.toLowerCase().trim()); setActive(active + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive(active - 1); }
+    else if (e.key === "Enter") {
+      const os = optEls();
+      if (list.style.display !== "none" && os.length) { e.preventDefault(); e.stopPropagation(); os[Math.max(0, active)].click(); }
+    }
+    else if (e.key === "Escape" && list.style.display !== "none") { e.stopPropagation(); hide(); }
+  });
+  inp.addEventListener("blur", () => setTimeout(hide, 200));
+  return { input: inp };
 }
 
 /* ---------- modal ---------- */
@@ -547,137 +600,5 @@ ROUTES.dashboard = function () {
     </div>`;
 };
 
-/* ---------- Roster: one ranked table with presets ----------
-   Replaces the old Branch Candidates / Leaf Candidates / Best by Category / Veterans
-   tabs — they were the same table with different weights. Presets pick the lens;
-   advanced objective editing lives under ⚙ Objectives. */
-const PDB = { mode: "leaf", q: "", sort: "score", dir: -1, minB: 0, minP: 0, minW: 0, apt: "",
-  rows: null, hideMissing: false, pink: "medium", blue: "stamina" };
-const ROSTER_PRESETS = [["leaf", "Leaf (9★ lineage)"], ["branch", "Branch (own sparks)"], ["category", "Category focus"], ["objective", "Custom objective"]];
-
-ROUTES.roster = function (preset) {
-  if (preset && ROSTER_PRESETS.some(([k]) => k === preset)) PDB.mode = preset;
-  const catPresets = [["medium", "stamina"], ["mile", "speed"], ["long", "stamina"], ["dirt", "power"], ["sprint", "speed"], ["medium", "power"]];
-  $("#main").innerHTML = `
-    <h1>Roster</h1>
-    <div class="panel">
-      <div class="row" style="margin-bottom:8px">
-        ${ROSTER_PRESETS.map(([k, label]) => `<button class="${PDB.mode === k ? "primary" : ""}" data-mode="${k}">${label}</button>`).join("")}
-        <a href="#/objectives" class="small muted" style="margin-left:auto">⚙ advanced: objectives &amp; weights</a>
-      </div>
-      <div class="row" id="pcatrow" style="display:${PDB.mode === "category" ? "flex" : "none"};margin-bottom:8px">
-        <label class="row" style="margin:0">Pink focus <select id="catpink">${APTS.map(a => `<option ${PDB.pink === a ? "selected" : ""}>${a}</option>`).join("")}<option value="" ${!PDB.pink ? "selected" : ""}>any</option></select></label>
-        <label class="row" style="margin:0">Blue focus <select id="catblue">${STATS.map(s => `<option ${PDB.blue === s ? "selected" : ""}>${s}</option>`).join("")}<option value="" ${!PDB.blue ? "selected" : ""}>any</option></select></label>
-        ${catPresets.map(([a, s]) => `<button class="small" data-catpreset="${a}:${s}">${a} × ${s}</button>`).join("")}
-      </div>
-      <div class="row">
-        <input id="pq" placeholder="Search name / memo / id…" value="${esc(PDB.q)}" style="width:200px">
-        <label class="row" style="margin:0;display:${PDB.mode === "objective" ? "flex" : "none"}" id="pobjrow">Objective ${objectiveSelect("pobj")}</label>
-        <label class="row" style="margin:0">min blue★ <input id="pminb" type="number" min="0" max="9" value="${PDB.minB}" style="width:52px"></label>
-        <label class="row" style="margin:0">min pink★ <input id="pminp" type="number" min="0" max="9" value="${PDB.minP}" style="width:52px"></label>
-        <label class="row" style="margin:0">min white★ <input id="pminw" type="number" min="0" value="${PDB.minW}" style="width:52px"></label>
-        <label class="row" style="margin:0">base aptitude ≥A <select id="papt"><option value="">any</option>${APTS.map(a => `<option ${PDB.apt === a ? "selected" : ""}>${a}</option>`).join("")}</select></label>
-        <label class="row small" style="margin:0"><input id="phidem" type="checkbox" ${PDB.hideMissing ? "checked" : ""}> hide missing</label>
-        <span class="small muted">filters apply as you type</span>
-      </div>
-    </div>
-    <div id="psuggest"></div>
-    <div class="panel" id="ptable"></div>`;
-  $("#pobj").value = S.objectiveId;
-  const load = () => {
-    PDB.q = $("#pq").value; PDB.minB = +$("#pminb").value; PDB.minP = +$("#pminp").value;
-    PDB.minW = +$("#pminw").value; PDB.apt = $("#papt").value; PDB.hideMissing = $("#phidem").checked;
-    if (PDB.mode === "category") {
-      PDB.pink = $("#catpink").value; PDB.blue = $("#catblue").value;
-      PDB.rows = Engine.categoryRank(PDB.pink || null, PDB.blue || null).map(r => ({ ...r, categories: {}, summary: DB.veterans[r.id].summary }));
-      PDB.objective = null;
-    } else {
-      const objs = Store.objectives();
-      const o = PDB.mode === "objective" ? Store.objective(+$("#pobj").value)
-        : objs.find(x => x.role === PDB.mode) || objs[0];
-      S.objectiveId = o.id;
-      PDB.objective = o;
-      PDB.rows = Engine.rank(o);
-    }
-    renderPSuggest();
-    renderPTable();
-  };
-  $$("[data-mode]").forEach(b => b.onclick = () => { PDB.mode = b.dataset.mode; ROUTES.roster(); });
-  $$("[data-catpreset]").forEach(b => b.onclick = () => {
-    const [a, s] = b.dataset.catpreset.split(":");
-    $("#catpink").value = a; $("#catblue").value = s; load();
-  });
-  if (PDB.mode === "category") { $("#catpink").onchange = load; $("#catblue").onchange = load; }
-  // live filtering — no Apply button; only the results re-render, so focus is kept
-  let deb = null;
-  $("#pq").addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(load, 200); });
-  $("#pq").addEventListener("keydown", e => { if (e.key === "Enter") load(); });
-  ["#pminb", "#pminp", "#pminw", "#papt", "#phidem", "#pobj"].forEach(sel => { $(sel).onchange = load; });
-  load();
-};
-
-/* partner suggestions for the Branch preset (kept from the old Branch tab) */
-function renderPSuggest() {
-  const el = $("#psuggest");
-  if (PDB.mode !== "branch" || !PDB.rows?.length) { el.innerHTML = ""; return; }
-  el.innerHTML = `<div class="panel"><h3 style="margin-top:0">Suggested pairings <span class="small muted">affinity + own-spark complementarity</span></h3>
-    ${PDB.rows.slice(0, 6).map(r => {
-      const v = DB.veterans[r.id];
-      const sug = Engine.suggestPartners(v, 1)[0];
-      if (!sug) return "";
-      return `<div class="list-item">
-        <span class="charcell">${portrait(v.card_id, "sm")}<b>${esc(v.name)}</b><span class="muted small">${esc(v.memo || "")}</span>
-          <span class="muted">×</span>${portrait(sug.partner.card_id, "sm")}<b>${esc(sug.partner.name)}</b><span class="muted small">${esc(sug.partner.memo || "")}</span></span>
-        <span class="small">${sug.reasons.map(esc).join(" · ")}
-          <button class="small" onclick="event.stopPropagation();gotoSimPair('${v.uid}','${sug.partner.uid}')">⚗ plan</button></span>
-      </div>`;
-    }).join("")}</div>`;
-}
-
-/* legacy routes → consolidated roster */
-ROUTES.parents = () => { PDB.mode = "objective"; location.hash = "#/roster"; };
-ROUTES.branches = () => { PDB.mode = "branch"; location.hash = "#/roster"; };
-ROUTES.leaves = () => { PDB.mode = "leaf"; location.hash = "#/roster"; };
-ROUTES.category = () => { PDB.mode = "category"; location.hash = "#/roster"; };
-
-function renderPTable() {
-  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
-  let rows = PDB.rows.filter(r => {
-    const c = DB.veterans[r.id];
-    const q = PDB.q.toLowerCase();
-    if (q && !(c.name.toLowerCase().includes(q) || (c.memo || "").toLowerCase().includes(q) || String(c.id) === q)) return false;
-    if (sum(r.lineage_blue) < PDB.minB || sum(r.lineage_pink) < PDB.minP || r.summary.white_stars < PDB.minW) return false;
-    if (PDB.apt && (c.base_aptitudes || c.aptitudes)[PDB.apt] < 7) return false;
-    if (PDB.hideMissing && r.missing) return false;
-    return true;
-  });
-  const key = PDB.sort;
-  const val = r => key === "score" ? r.total : key === "name" ? r.name : key === "blue" ? sum(r.lineage_blue)
-    : key === "pink" ? sum(r.lineage_pink) : r.summary[key + "_stars"] ?? 0;
-  rows.sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * PDB.dir);
-  const th = (k, label) => `<th data-sort="${k}">${label}${PDB.sort === k ? (PDB.dir < 0 ? " ▼" : " ▲") : ""}</th>`;
-  const cat = PDB.mode === "category";
-  const scope = PDB.objective && PDB.objective.role !== "leaf" ? "own" : "lineage";
-  $("#ptable").innerHTML = `
-    <div class="row spread" style="margin-bottom:6px">
-      <span class="small muted">${rows.length} characters · ${cat ? `focus: ${PDB.pink || "any pink"} × ${PDB.blue || "any blue"} (lineage★)` : scope === "own" ? "own★ = the veteran's own sparks" : "lineage★ = self + parents (“9★” convention)"} · click a row for full evaluation</span>
-      ${scoreLegend()}
-    </div>
-    <table class="cardtable"><tr><th></th>${th("name", "Character")}<th>Memo</th>${th("blue", "Blue " + (cat ? "lineage" : scope))}${th("pink", "Pink " + (cat ? "lineage" : scope))}${th("white", "White")}${th("green", "Green")}${th("score", "Score")}</tr>
-    ${rows.map(r => `<tr class="clickable" tabindex="0" data-uid="${r.id}">
-      <td>${portrait(r.card_id, "sm")}</td><td><a href="#/char/${r.id}" onclick="event.stopPropagation()"><b>${esc(r.name)}</b></a> ${missingBadge(r)} <span class="muted small">#${DB.veterans[r.id].id}</span></td>
-      <td class="small">${esc(r.memo || "")}</td>
-      <td>${distChips(r.lineage_blue, "blue")}</td><td>${distChips(r.lineage_pink, "pink")}</td>
-      <td class="small">${r.summary.white_count} (${r.summary.white_stars}★)</td>
-      <td class="small">${r.summary.green_stars}★</td>
-      <td><span class="score-num">${r.total}</span>${Object.keys(r.categories).length ? scoreBar(Object.fromEntries(Object.entries(r.categories).map(([k, v]) => [k, { points: v }]))) : ""}</td>
-    </tr>`).join("")}</table>`;
-  $$("#ptable th[data-sort]").forEach(h => h.onclick = () => {
-    const k = h.dataset.sort;
-    if (PDB.sort === k) PDB.dir *= -1; else { PDB.sort = k; PDB.dir = -1; }
-    renderPTable();
-  });
-  $$("#ptable tr.clickable").forEach(tr => tr.onclick = () =>
-    cat ? showChar(tr.dataset.uid, null, { pink: PDB.pink, blue: PDB.blue })
-        : showChar(tr.dataset.uid, S.objectiveId));
-}
+/* Roster lives in roster.js (levels 1–3, criteria, query, anchor, run tray).
+   The old preset-table implementation was replaced; legacy routes map there. */

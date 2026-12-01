@@ -12,13 +12,34 @@ site/
 ├── assets/
 │   ├── theme.css         Shared design system: unified warm-dark palette,
 │   │                     shared navbar styles, per-tool variable remapping
-│   └── nav.js            Injects the standard navbar (brand + tool links,
-│                         active state) into every page
+│   ├── nav.js            Injects the standard navbar (brand + tool links,
+│   │                     active state) into every page
+│   └── *.svg             Brand + per-tool icons
 ├── eyeuma/               EyeUma — screenshot → trained_chara_data OCR
+│   ├── src/              Reader pipeline as ES modules: ocr (header), layout
+│   │                     (crop regions), skills, inspiration, races, summary,
+│   │                     match (name matching), tables, assemble, → JSON
+│   ├── data/             Master.mdb-derived reference JSON (cards, skills,
+│   │                     factors, saddles, programs, scenarios, nicknames, …)
+│   ├── assets/skills/    Skill icons
+│   ├── tessdata/         OCR language data
 │   └── vendor/           tesseract.js + wasm core (vendored, offline-capable)
 ├── completionist/        Completionist Tracker — trophy progress + screenshot scanning
+│   └── data/             races.json, trophy-room.json
 ├── umatree/              UmaTree — roster, inheritance loops, run simulator
-├── tt-tracker/           Uma Team Trials Tracker — performance ratings to spot & replace underperformers
+│   ├── db.js             IndexedDB persistence (veterans keyed by stable uid)
+│   ├── parse.js          Client-side trained_chara_data import
+│   ├── scoring.js        Objective-based evaluation engine
+│   ├── roster.js         Roster view: 3 filter levels (unit totals, unit +
+│   │                     veteran, SQL-like query), spark grouping, next-run tray
+│   ├── editors.js        Objectives + projects editors
+│   ├── views.js          Data import, loops, planner, history, lineage tree
+│   ├── data/             catalog.json (generated from the source project)
+│   ├── img/              Portrait artwork
+│   └── tests/            Node test suite for roster logic/render
+├── tt-tracker/           Uma Team Trials Tracker — performance ratings to spot &
+│   │                     replace underperformers (rating formula: see info.md)
+│   └── img/              Tool icon
 ├── master-browser/       Master Browser — wiki over a user-supplied master.mdb
 │   ├── vendor/           sql.js (SQLite compiled to WebAssembly)
 │   ├── data.js           Decoder/catalog constants (generated from the Python backend)
@@ -79,8 +100,8 @@ Any static file server works, e.g.:
 
 ```
 cd site
-python -m http.server 8080
-# → http://localhost:8080
+python -m http.server 8001
+# → http://localhost:8001
 ```
 
 For deployment, upload the `site/` folder as-is to GitHub Pages, Netlify,
@@ -89,6 +110,9 @@ Cloudflare Pages, etc. Paths are relative, so it also works under a subpath
 
 Note: `.wasm` files must be served with `Content-Type: application/wasm`
 (most hosts do this automatically).
+
+Every page carries a Cloudflare Web Analytics beacon; it is inert when serving
+locally and only reports on the deployed site.
 
 ## Provenance / updating
 
