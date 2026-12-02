@@ -152,7 +152,7 @@ function gameFilesHelp() {
 /* ---------- shared render helpers ---------- */
 const PORTRAIT_FALLBACK = "data:image/svg+xml," + encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="12" fill="#2a2620"/><text x="32" y="42" font-size="28" text-anchor="middle" fill="#9b9385" font-family="sans-serif">?</text></svg>`);
-const portrait = (cardId, cls = "") => `<img class="portrait ${cls}" alt="" src="img/uma_portraits/${cardId}.png" loading="lazy" onerror="this.onerror=null;this.src='${PORTRAIT_FALLBACK}'">`;
+const portrait = (cardId, cls = "") => `<img class="portrait ${cls}" alt="" src="../assets/uma_portraits/${cardId}.png" loading="lazy" onerror="this.onerror=null;this.src='${PORTRAIT_FALLBACK}'">`;
 const roleBadge = r => `<span class="badge ${r}">${r}</span>`;
 const stars = n => "★".repeat(Math.max(0, Math.min(n, 9))) || "–";
 const missingBadge = v => v && v.missing ? `<span class="badge archived" title="not in latest import">missing</span>` : "";

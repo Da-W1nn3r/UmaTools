@@ -11,6 +11,9 @@ __pycache__/
 # Raw Cygames game data (users load their own at runtime; never committed)
 *.mdb
 
+# Example data (local testing only)
+example_data/
+
 # Windows artifacts
 nul
 Thumbs.db

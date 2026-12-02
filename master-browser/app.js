@@ -40,7 +40,11 @@ const APT_ORDER = [["turf", "Turf"], ["dirt", "Dirt"], ["sprint", "Sprint"], ["m
 const APT_RANK = { G: 1, F: 2, E: 3, D: 4, C: 5, B: 6, A: 7, S: 8 };
 const aptAtLeast = (r, key, letter) => r.aptitudes && (APT_RANK[r.aptitudes[key]] || 0) >= APT_RANK[letter];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const skillType = (r) => r.id >= 900000 ? "Evolution" : isUniqueSkill(r) ? "Unique" : r.rarity >= 2 ? "Rare" : "Normal";
+// Evolution = rarity 6 / 9-digit id (card_id*1000+111/211). The 900000–999999 range is
+// weakened inherited uniques, not evolution skills.
+const skillType = (r) => r.is_evolution || r.rarity === 6 || r.id >= 100000000 ? "Evolution"
+  : isUniqueSkill(r) ? (r.id >= 900000 && r.id < 1000000 ? "Unique (inherited)" : "Unique")
+  : r.rarity >= 2 ? "Rare" : "Normal";
 const distCategory = (d) => d == null ? null : d <= 1400 ? "Sprint" : d <= 1800 ? "Mile" : d <= 2400 ? "Medium" : "Long";
 // chara_data.height / bust are 3D-model size class IDs, NOT cm measurements.
 const HEIGHT_CLASS = { 0: "Petite", 1: "Standard", 2: "Tall" };
@@ -66,7 +70,7 @@ function statBars(stats) {
   }).join("");
 }
 function skillChip(s, suffix = "") {
-  const cls = s.is_unique || isUniqueSkill(s) ? "unique" : (s.is_evolution || s.id >= 900000 ? "evo" : "");
+  const cls = s.is_evolution || s.rarity === 6 || s.id >= 100000000 ? "evo" : (s.is_unique || isUniqueSkill(s) ? "unique" : "");
   return `<a class="chip ${cls}" href="#/skill/${s.id}" title="${esc(s.description || "")}${s.category_label ? ` [${esc(s.category_label)}]` : ""}">${esc(s.name || "Skill " + s.id)}${suffix}</a>`;
 }
 function cardChip(c) {
@@ -269,6 +273,9 @@ async function traineePage(id) {
         ? `<div class="chip-row">${t.learnable_skills.map((s) => skillChip(s, s.need_rank ? ` <span class="pill">★${s.need_rank}</span>` : "")).join("")}</div>
            <p class="small muted mt">★N = unlocks at talent (star) rank N.</p>`
         : `<div class="muted">None</div>`)}
+      ${t.evolution_skills && t.evolution_skills.length ? section("Evolution Skills",
+        `<div class="chip-row">${t.evolution_skills.map((s) => skillChip(s, ` <span class="pill">★${s.rank}</span>`)).join("")}</div>
+         <p class="small muted mt">This card's unique skill can evolve into these skills. ★N = required talent (star) rank; evolution conditions are listed on each skill's page.</p>`) : ""}
       ${t.events && t.events.length ? section(`Training Events (${t.events.length})`, eventsTable(t.events)
         + `<p class="small muted mt">Card events are unique to this trainee card; character events can trigger for any of the character's trainee cards. Per-choice rewards (stats / energy / skill points) are stored in story scripts, not the database.</p>`) : ""}
       ${t.variants.length ? section("Other Versions of " + esc(t.chara_name), cardGrid(t.variants)) : ""}
@@ -406,7 +413,7 @@ async function skillsPage() {
     rows, searchKeys: ["name", "description"],
     filters: [
       { label: "Skill type", options: cats, match: (r, v) => r.category_label === v },
-      { label: "Type", options: ["Normal", "Rare", "Unique", "Evolution"], match: (r, v) => skillType(r) === v },
+      { label: "Type", options: ["Normal", "Rare", "Unique", "Unique (inherited)", "Evolution"], match: (r, v) => skillType(r) === v },
     ],
     columns: [
       { key: "name", label: "Skill", render: (r) => `<a href="#/skill/${r.id}">${esc(r.name || r.id)}</a>` },
@@ -419,13 +426,22 @@ async function skillsPage() {
 
 async function skillPage(id) {
   const s = await api(`/wiki/skills/${id}`);
-  const rarityName = { 1: "Normal", 2: "Rare (◎)", 3: "Unique", 4: "Unique", 5: "Unique" }[s.rarity] || s.rarity;
+  const rarityName = { 1: "Normal", 2: "Rare (◎)", 3: "Unique", 4: "Unique", 5: "Unique", 6: "Evolution" }[s.rarity] || s.rarity;
+  const evo = s.evolution;
   content.innerHTML = `
     ${breadcrumb([["Skills", "#/skills"], [s.name || s.id, null]])}
-    <h1 class="page-title">${esc(s.name || "Skill " + s.id)} ${s.is_unique ? '<span class="pill grade-EX">Unique</span>' : ""} ${s.is_evolution ? '<span class="pill">Evolution</span>' : ""} <span class="pill">${esc(s.category_label)}</span></h1>
+    <h1 class="page-title">${esc(s.name || "Skill " + s.id)} ${s.is_unique ? '<span class="pill grade-EX">Unique</span>' : ""} ${s.is_evolution ? '<span class="pill">Evolution</span>' : ""} ${s.is_inherited_unique ? '<span class="pill">Inherited</span>' : ""} <span class="pill">${esc(s.category_label)}</span></h1>
     <p class="page-sub">${esc(s.category_label)}</p>
     <div class="detail-grid"><div class="detail-main">
       ${s.description ? `<div class="skill-desc">${esc(s.description)}</div>` : ""}
+      ${s.inherited_from ? `<p class="small muted mt">Weakened version of ${skillChip(s.inherited_from)} obtained through inheritance.</p>` : ""}
+      ${evo ? section("Evolution", `
+        <p class="small">Evolves from ${evo.base_skill ? skillChip(evo.base_skill) : "this card's unique skill"}${evo.card ? ` on ${cardChip(evo.card)}` : ""} at talent ${stars(evo.rank)}.</p>
+        ${evo.siblings.length ? `<h3>Other evolution of this card</h3><div class="chip-row">${evo.siblings.map((f) => skillChip(f)).join("")}</div>` : ""}
+        ${evo.conditions.length ? `<h3>Upgrade conditions</h3>
+          <table class="small"><tr><th>#</th><th>Sub</th><th>timing_type</th><th>count_type</th></tr>
+          ${evo.conditions.map((c) => `<tr><td>${c.num}</td><td>${c.sub_num}</td><td>${c.timing_type}</td><td>${c.count_type}</td></tr>`).join("")}</table>
+          <p class="small muted mt">Raw <code>skill_upgrade_condition</code> rows — the game's timing_type / count_type semantics are not documented.</p>` : ""}`) : ""}
       ${s.conditions.length ? section("Activation Conditions", s.conditions.map((c) =>
         `<p>${esc(c.text)}</p><div class="condition-box">${esc(c.raw)}</div>`).join("")) : ""}
       ${s.abilities.length ? section("Effects", s.abilities.map((a) =>

@@ -84,7 +84,9 @@ function parseVeteran(c, cat, uid) {
     aptitudes, base_aptitudes: baseAptitudes, sparks, summary: sparkSummary(sparks), ancestors,
     g1_wins: g1Wins(c.win_saddle_id_array, cat), raced_g1: racedG1,
     race_count: (c.race_result_list || []).length,
-    skills: (c.skill_array || []).map(s => ({ id: s.skill_id, name: cat.skill_names[s.skill_id] || String(s.skill_id), level: s.level })),
+    // Evolution skills carry 9-digit ids (card_id*1000+111/211); 900000–999999 are weakened
+    // inherited uniques, not evolutions. Names for both already resolve via catalog.skill_names.
+    skills: (c.skill_array || []).map(s => ({ id: s.skill_id, name: cat.skill_names[s.skill_id] || String(s.skill_id), level: s.level, evolution: s.skill_id >= 100000000 })),
     relation_groups: cat.chara_relations[charaId] || [],
     missing: false, imported_at: new Date().toISOString(),
     raw: c,

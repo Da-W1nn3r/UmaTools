@@ -409,7 +409,7 @@ function makeReviewCard(rev) {
         const icon = tables.skill_icons[String(cand.id)];
         if (icon) {
           const im = document.createElement("img");
-          im.src = `./assets/skills/${icon}.png`;
+          im.src = `../assets/skills/${icon}`;
           im.alt = "";
           btn.appendChild(im);
         }
@@ -1116,7 +1116,7 @@ function updateSkillRow(row) {
   holder.classList.toggle("empty", !icon);
   if (icon) {
     const img = document.createElement("img");
-    img.src = `./assets/skills/${icon}.png`;
+    img.src = `../assets/skills/${icon}`;
     img.alt = "";
     holder.appendChild(img);
   }

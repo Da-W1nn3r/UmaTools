@@ -9,19 +9,22 @@ No backend, no build step, no uploads — everything runs in the browser.
 ```
 site/
 ├── index.html            Hub landing page linking all tools
-├── assets/
+├── assets/               Shared assets for all tools (single copy, no duplicates)
 │   ├── theme.css         Shared design system: unified warm-dark palette,
 │   │                     shared navbar styles, per-tool variable remapping
 │   ├── nav.js            Injects the standard navbar (brand + tool links,
 │   │                     active state) into every page
-│   └── *.svg             Brand + per-tool icons
+│   ├── *.svg             Brand + per-tool icons
+│   ├── uma_portraits/    Portrait artwork (used by umatree + tt-tracker)
+│   └── skills/           Skill icons (used by eyeuma)
 ├── eyeuma/               EyeUma — screenshot → trained_chara_data OCR
 │   ├── src/              Reader pipeline as ES modules: ocr (header), layout
 │   │                     (crop regions), skills, inspiration, races, summary,
 │   │                     match (name matching), tables, assemble, → JSON
 │   ├── data/             Master.mdb-derived reference JSON (cards, skills,
-│   │                     factors, saddles, programs, scenarios, nicknames, …)
-│   ├── assets/skills/    Skill icons
+│   │                     factors, saddles, programs, scenarios, nicknames, …;
+│   │                     skills.json marks evolution skills rarity 6,
+│   │                     skill_icons.json maps skill id → icon file name)
 │   ├── tessdata/         OCR language data
 │   └── vendor/           tesseract.js + wasm core (vendored, offline-capable)
 ├── completionist/        Completionist Tracker — trophy progress + screenshot scanning
@@ -35,11 +38,9 @@ site/
 │   ├── editors.js        Objectives + projects editors
 │   ├── views.js          Data import, loops, planner, history, lineage tree
 │   ├── data/             catalog.json (generated from the source project)
-│   ├── img/              Portrait artwork
 │   └── tests/            Node test suite for roster logic/render
 ├── tt-tracker/           Uma Team Trials Tracker — performance ratings to spot &
-│   │                     replace underperformers (rating formula: see info.md)
-│   └── img/              Tool icon
+│                         replace underperformers (rating formula: see info.md)
 ├── master-browser/       Master Browser — wiki over a user-supplied master.mdb
 │   ├── vendor/           sql.js (SQLite compiled to WebAssembly)
 │   ├── data.js           Decoder/catalog constants (generated from the Python backend)
@@ -93,6 +94,15 @@ is ported to JavaScript (`wiki.js`) and runs against sql.js in the tab:
 - All previous features work: search + suggestions, trainees/characters/support
   cards/skills/races/items/NPCs/Team Trials builds, 16 generic categories,
   table catalog and the raw table browser.
+- **Evolution skills** are identified by `skill_data.rarity = 6` and 9-digit ids
+  (`card_id × 1000 + 111` for the talent ★3 evolution, `+ 211` for ★5).
+  Skill pages show the source card, its base unique, the sibling evolution and
+  the raw `skill_upgrade_condition` rows; trainee pages list the card's
+  evolutions with their required talent rank. The 6-digit `900000–999999` ids
+  are *not* evolutions — they are weakened inherited uniques
+  (`unique_id + 800000`) and are labelled "Unique (inherited)". On older
+  master.mdb versions (empty `skill_upgrade_*` tables) these sections simply
+  don't appear.
 
 ## Serving
 
@@ -118,9 +128,9 @@ locally and only reports on the deployed site.
 
 | Site folder      | Source project              | Notes |
 |------------------|-----------------------------|-------|
-| `eyeuma/`        | `eye_uma/web`               | tesseract vendored from `node_modules`; worker/core/lang paths made relative in `app.js` |
+| `eyeuma/`        | `eye_uma/web`               | tesseract vendored from `node_modules`; worker/core/lang paths made relative in `app.js`; skill icons moved to shared `assets/skills/` |
 | `completionist/` | `uma_completionist_tracker` | copied as-is (already fully client-side) |
-| `umatree/`       | `uma_tree/web` + `uma_tree/img` | portrait path changed `../img/` → `img/` |
+| `umatree/`       | `uma_tree/web` + `uma_tree/img` | portraits live in shared `assets/uma_portraits/`; path in `app.js` → `../assets/uma_portraits/` |
 | `tt-tracker/`    | `uma_tt_tracker`            | static files only; state lives in localStorage |
 | `master-browser/`| `uma_master_browser`        | UI copied; backend ported to `wiki.js`; `data.js` generated from the Python constants |
 

@@ -196,6 +196,11 @@ function skillEffectEntries(row) {
 // Support-card unique skills live in id range 210000–219999 and do NOT use
 // skill_category 5 (trainee/character uniques do).
 const isUniqueSkill = (r) => r.skill_category === 5 || (r.id >= 210000 && r.id < 220000);
+// Evolution skills: rarity 6, 9-digit id = card_id * 1000 + 111 (talent ★3) or + 211 (★5).
+// The 6-digit 900000–999999 range is NOT evolution: those are weakened copies of unique
+// skills obtained through inheritance (unique_id + 800000).
+const isEvolutionSkill = (r) => r.rarity === 6 || r.id >= 100000000;
+const isInheritedUnique = (r) => r.skill_category === 5 && r.id >= 900000 && r.id < 1000000;
 function skillKindLabel(row) {
   if (row.skill_category === 101) return "Event Bonus";
   if (row.skill_category === 0) {
@@ -236,7 +241,8 @@ function skillBriefs(ids) {
   for (const r of rows) {
     r.category_label = skillKindLabel(r);
     r.is_unique = isUniqueSkill(r);
-    r.is_evolution = r.id >= 900000;
+    r.is_evolution = isEvolutionSkill(r);
+    r.is_inherited_unique = isInheritedUnique(r);
   }
   return rows;
 }
@@ -519,6 +525,7 @@ function getTrainee(cardId) {
     height: chara ? chara.height : null,
     rarities: rarityOut,
     learnable_skills: learnableOut,
+    evolution_skills: cardEvolutions(cardId),
     events: trainingEvents({ cardId, cardCharaId: card.chara_id }),
     variants, support_cards: supports,
   };
@@ -673,9 +680,41 @@ function listSkills() {
   for (const r of rows) {
     r.category_label = skillKindLabel(r);
     r.is_unique = isUniqueSkill(r);
-    r.is_evolution = r.id >= 900000;
+    r.is_evolution = isEvolutionSkill(r);
+    r.is_inherited_unique = isInheritedUnique(r);
   }
   return rows;
+}
+
+/* ---------------- skill evolution ----------------
+   skill_upgrade_description links a trainee card + talent rank to the skill its unique
+   evolves into; skill_upgrade_condition holds the (undocumented) raw condition rows.
+   Both tables are empty in older master.mdb versions, so everything degrades to null/[]. */
+function hasTable(name) {
+  return !!one(`SELECT name FROM sqlite_master WHERE type='table' AND name='${name}'`);
+}
+function upgradeConditions(skillId) {
+  if (!hasTable("skill_upgrade_condition")) return [];
+  return q(`SELECT num, sub_num, timing_type, count_type FROM skill_upgrade_condition
+    WHERE description_id = ${Number(skillId)} ORDER BY num, sub_num`);
+}
+function evolutionInfo(skillId) {
+  if (!hasTable("skill_upgrade_description")) return null;
+  const row = one(`SELECT * FROM skill_upgrade_description WHERE skill_id = ${Number(skillId)}`);
+  if (!row) return null;
+  const card = cardBriefs([row.card_id])[0] || null;
+  const siblings = skillBriefs(q(`SELECT skill_id FROM skill_upgrade_description
+    WHERE card_id = ${Number(row.card_id)} AND skill_id <> ${Number(skillId)}`).map((r) => r.skill_id));
+  // The card's own unique skill id (scheme verified against dumped veterans).
+  const chara = Math.floor(row.card_id / 100), variant = row.card_id % 100;
+  const uniqueId = 100000 + (variant - 1) * 10000 + (chara - 1000) * 10 + 1;
+  return { card, rank: row.rank, base_skill: skillBriefs([uniqueId])[0] || null, siblings, conditions: upgradeConditions(skillId) };
+}
+function cardEvolutions(cardId) {
+  if (!hasTable("skill_upgrade_description")) return [];
+  const rows = q(`SELECT skill_id, rank FROM skill_upgrade_description WHERE card_id = ${Number(cardId)} ORDER BY rank`);
+  const briefs = Object.fromEntries(skillBriefs(rows.map((r) => r.skill_id)).map((b) => [b.id, b]));
+  return rows.filter((r) => briefs[r.skill_id]).map((r) => ({ ...briefs[r.skill_id], rank: r.rank, conditions: upgradeConditions(r.skill_id) }));
 }
 
 function getSkill(skillId) {
@@ -719,7 +758,10 @@ function getSkill(skillId) {
     rarity: s.rarity, skill_category: s.skill_category,
     category_label: skillKindLabel(s),
     is_unique: isUniqueSkill(s),
-    is_evolution: s.id >= 900000,
+    is_evolution: isEvolutionSkill(s),
+    is_inherited_unique: isInheritedUnique(s),
+    evolution: isEvolutionSkill(s) ? evolutionInfo(s.id) : null,
+    inherited_from: isInheritedUnique(s) ? (skillBriefs([s.id - 800000])[0] || null) : null,
     grade_value: s.grade_value,
     icon_id: s.icon_id,
     activate_lot: s.activate_lot,
